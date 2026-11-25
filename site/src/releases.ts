@@ -7,7 +7,7 @@ export type Release = { version: string; date: Date; url: string; changes: Chang
 const headings: Record<string, ChangeKind> = { New: "new", Improved: "improved", Fixed: "fixed" };
 
 /** Reads the "## New", "## Improved" and "## Fixed" lists that scripts/changelog.sh writes into release notes. */
-export function parseChanges(notes: string): Change[] {
+function parseChanges(notes: string): Change[] {
   let kind: ChangeKind | undefined;
   return notes.split("\n").flatMap((line) => {
     const heading = /^#+ (.+)$/.exec(line.trim());

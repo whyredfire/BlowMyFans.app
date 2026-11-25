@@ -40,12 +40,12 @@ public struct ModelDatabase: Sendable {
 
     private struct SensorEntry: Decodable {
         let key: String
-        var type: String?
+        let type: String?
         /// Removes the key added by an earlier block.
-        var exclude: Bool?
-        var label: String?
+        let exclude: Bool?
+        let label: String?
         /// One label per core when a key reports for several.
-        var labels: [String]?
+        let labels: [String]?
     }
 
     private enum Item: Decodable {

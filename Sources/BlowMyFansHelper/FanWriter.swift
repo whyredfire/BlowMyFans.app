@@ -11,12 +11,11 @@ struct FanWriter: Sendable {
     private static let releaseTimeout = Duration.seconds(5)
 
     /// `rpms` holds one speed per fan; see `FanHelperProtocol.setFanSpeeds` for the encoding.
-    /// Returns false if macOS hadn't released the fans within `timeout`; they stay under its control
+    /// Stops early if macOS hasn't released the fans within `timeout`; they stay under its control
     /// and calling again keeps trying. Measured on M4, the release takes ~5 s from a settled state
     /// and until ~15 s after macOS last took the fans back.
     /// `shouldAbort` is polled while waiting on the SMC; returning true throws `FanWriterError.interrupted`.
-    @discardableResult
-    func setSpeeds(_ rpms: [Double], waitingUpTo timeout: Duration, shouldAbort: () -> Bool = { false }) throws -> Bool {
+    func setSpeeds(_ rpms: [Double], waitingUpTo timeout: Duration, shouldAbort: () -> Bool = { false }) throws {
         let fans = smc.fans()
         guard !fans.isEmpty else { throw HelperError("No fans found") }
         guard rpms.count == fans.count else { throw HelperError("Expected \(fans.count) fan speeds") }
@@ -26,12 +25,11 @@ struct FanWriter: Sendable {
         try unlock()
         let deadline = ContinuousClock.now + timeout
         for (fan, target) in zip(fans, targets) {
-            guard try writeMode(.manual, fan: fan.id, until: deadline, shouldAbort: shouldAbort) else { return false }
+            guard try writeMode(.manual, fan: fan.id, until: deadline, shouldAbort: shouldAbort) else { return }
             // Set the target straight away: a manual fan otherwise keeps the system's last
             // target, which is 0 when macOS had the fans stopped.
             try smc.write(FanKey.target(fan.id), value: target)
         }
-        return true
     }
 
     /// Hands fans in manual mode back to macOS. Any fan the SMC won't release yet is run at

@@ -63,15 +63,9 @@ private struct ManualControls: View {
             SpeedSlider(title: monitor.visibleFans.count > 1 ? String(localized: "All fans") : String(localized: "Speed"),
                         value: $controller.draft.manual.rpm, range: range)
         } else {
-            UnavailableRange()
+            Text("Fan speed range unavailable")
+                .foregroundStyle(.secondary)
         }
-    }
-}
-
-private struct UnavailableRange: View {
-    var body: some View {
-        Text("Fan speed range unavailable")
-            .foregroundStyle(.secondary)
     }
 }
 
@@ -93,7 +87,7 @@ private struct SpeedSlider: View {
                     .monospacedDigit()
             }
             // Snaps in the binding instead of using `step:`, which draws a tick mark per step
-            // and makes the slider wider than the popover.
+            // and makes the slider wider than the panel.
             Slider(value: Binding(get: { max(value, start) }, set: { setSliderValue($0) }),
                    in: start...range.upperBound)
                 .labelsHidden()

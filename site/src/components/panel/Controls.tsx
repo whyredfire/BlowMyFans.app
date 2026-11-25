@@ -136,18 +136,20 @@ export function CurveEditor({
   const line = `M${samples.join("L")}`;
   const area = `${line}L${x(temperatureRange.max)},${y(0)}L${x(temperatureRange.min)},${y(0)}Z`;
 
-  function valueAt(event: PointerEvent | MouseEvent) {
+  /** The pointer's position in the chart's viewBox. */
+  function position(event: PointerEvent | MouseEvent) {
     const bounds = svg.current!.getBoundingClientRect();
-    const px = ((event.clientX - bounds.left) / bounds.width) * width;
-    const py = ((event.clientY - bounds.top) / bounds.height) * height;
+    return { px: ((event.clientX - bounds.left) / bounds.width) * width, py: ((event.clientY - bounds.top) / bounds.height) * height };
+  }
+
+  function valueAt(event: PointerEvent | MouseEvent) {
+    const { px, py } = position(event);
     return { celsius: temperatureRange.min + ((px - plot.left) / plotWidth) * span, speed: 1 - (py - plot.top) / plotHeight };
   }
 
   /** The point under the pointer, within a comfortable hit radius. */
   function pointAt(event: MouseEvent) {
-    const bounds = svg.current!.getBoundingClientRect();
-    const px = ((event.clientX - bounds.left) / bounds.width) * width;
-    const py = ((event.clientY - bounds.top) / bounds.height) * height;
+    const { px, py } = position(event);
     return points.find((point) => Math.hypot(x(point.temperature) - px, y(point.speed) - py) <= 10);
   }
 
