@@ -1,4 +1,3 @@
-/** SF Symbols rendered from macOS at the panel's 13 pt size, in points. */
 const sizes = {
   fan: [17, 16],
   "fan.fill": [17, 16],
@@ -8,6 +7,7 @@ const sizes = {
   "battery.75percent": [22, 11],
   powerplug: [19, 12],
   "gauge.with.dots.needle.50percent": [15, 15],
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names
   gearshape: [16, 16],
   power: [15, 16],
   "bolt.fill": [13, 17],
@@ -16,9 +16,20 @@ const sizes = {
   "arrow.right": [16, 12],
 } as const;
 
+/** An SF Symbol rendered from macOS at the panel's 13 pt size. */
 export type SymbolName = keyof typeof sizes;
 
-export function Symbol({ name, className = "" }: { name: SymbolName; className?: string }) {
-  const [width, height] = sizes[name];
-  return <img src={`/symbols/${name}.png`} alt="" width={width} height={height} className={className} />;
+interface SymbolProps {
+  name: SymbolName;
+  class?: string;
 }
+
+export const Symbol = (props: SymbolProps) => (
+  <img
+    src={`/symbols/${props.name}.png`}
+    alt=""
+    width={sizes[props.name][0]}
+    height={sizes[props.name][1]}
+    class={props.class}
+  />
+);

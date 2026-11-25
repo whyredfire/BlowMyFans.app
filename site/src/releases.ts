@@ -1,47 +1,67 @@
 import { repositoryURL } from "./links.ts";
 
-export type ChangeKind = "new" | "fixed" | "improved";
-export type Change = { kind: ChangeKind; text: string };
-export type Release = { version: string; date: Date; url: string; changes: Change[] };
+const changeKinds = ["new", "improved", "fixed"] as const;
 
-const headings: Record<string, ChangeKind> = { New: "new", Improved: "improved", Fixed: "fixed" };
+export type ChangeKind = (typeof changeKinds)[number];
 
-/** Reads the "## New", "## Improved" and "## Fixed" lists that scripts/changelog.sh writes into release notes. */
-function parseChanges(notes: string): Change[] {
-  let kind: ChangeKind | undefined;
-  return notes.split("\n").flatMap((line) => {
-    const heading = /^#+ (.+)$/.exec(line.trim());
-    if (heading) {
-      kind = headings[heading[1]!.trim()];
-      return [];
-    }
-    const item = /^[-*] (.+)$/.exec(line.trim());
-    return kind && item ? [{ kind, text: item[1]! }] : [];
-  });
-}
-
-type GitHubRelease = {
+interface GitHubRelease {
   tag_name: string;
   html_url: string;
   published_at: string;
   body: string | null;
   draft: boolean;
   prerelease: boolean;
+}
+
+const kindOfHeading = (heading: string) =>
+  changeKinds.find((kind) => kind === heading.trim().toLowerCase());
+
+const parseChanges = (notes: string) => {
+  let kind: ChangeKind | undefined;
+
+  return notes.split("\n").flatMap((line) => {
+    const trimmed = line.trim();
+    const heading = /^#+ (?<heading>.+)$/u.exec(trimmed)?.groups?.heading;
+
+    if (heading) {
+      kind = kindOfHeading(heading);
+
+      return [];
+    }
+
+    const text = /^[-*] (?<text>.+)$/u.exec(trimmed)?.groups?.text;
+
+    return kind && text ? [{ kind, text }] : [];
+  });
 };
 
-export async function fetchReleases(count: number): Promise<Release[]> {
-  const api = repositoryURL.replace("https://github.com/", "https://api.github.com/repos/");
+/** The latest published releases, with the changes their notes list under "## New", "## Improved" and "## Fixed". */
+export const fetchReleases = async (count: number) => {
+  const api = repositoryURL.replace(
+    "https://github.com/",
+    "https://api.github.com/repos/"
+  );
+
   const response = await fetch(`${api}/releases?per_page=${count}`, {
     headers: { Accept: "application/vnd.github+json" },
   });
-  if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-  const releases = (await response.json()) as GitHubRelease[];
-  return releases
-    .filter((release) => !release.draft && !release.prerelease)
-    .map((release) => ({
-      version: release.tag_name.replace(/^v/, ""),
-      date: new Date(release.published_at),
-      url: release.html_url,
-      changes: parseChanges(release.body ?? ""),
-    }));
-}
+
+  if (!response.ok) {
+    throw new Error(`GitHub answered ${response.status}`);
+  }
+
+  const releases: GitHubRelease[] = await response.json();
+
+  return releases.flatMap((release) =>
+    release.draft || release.prerelease
+      ? []
+      : [
+          {
+            version: release.tag_name.replace(/^v/u, ""),
+            date: new Date(release.published_at),
+            url: release.html_url,
+            changes: parseChanges(release.body ?? ""),
+          },
+        ]
+  );
+};
