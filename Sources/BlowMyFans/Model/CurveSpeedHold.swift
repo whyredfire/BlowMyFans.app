@@ -1,60 +1,62 @@
 import HelperInterface
 import SMCKit
 
-/// Keeps Curve mode's fan speeds steady: up at once for a real rise, down only after a lower speed
-/// has been wanted for a while, and off only a few degrees into the curve's 0% region.
+/// Keeps Curve mode's fan speeds steady and ramps them rather than jumping.
 struct CurveSpeedHold {
-    /// Smaller changes than this, in RPM, are ignored.
-    static let deadband = 250.0
-    /// How long a lower speed must stay wanted before the fans slow down.
-    static let slowDownDelay = Duration.seconds(20)
-    /// Running fans keep going at minimum until the curve is at 0% this many degrees higher too.
-    static let stopMargin = 3.0
+    /// Degrees the temperature must fall below the one that set the speed before the fans slow down or stop.
+    static let hysteresis = 4.0
+    /// How long a higher speed must stay wanted before the fans speed up, so short spikes pass.
+    static let riseDelay = Duration.seconds(4)
+    /// Fastest change in RPM per second: quick enough up to keep up with load, slow enough down to go unnoticed.
+    static let rampUp = 400.0
+    static let rampDown = 100.0
 
     private var rpms: [Double]?
-    private var lowerSince: ContinuousClock.Instant?
+    private var date: ContinuousClock.Instant?
+    private var higherSince: ContinuousClock.Instant?
 
     mutating func reset() {
         rpms = nil
-        lowerSince = nil
+        date = nil
+        higherSince = nil
     }
 
+    /// - Parameters:
+    ///   - rising: The curve's speeds at the temperature.
+    ///   - falling: The curve's speeds `hysteresis` degrees higher.
     mutating func speeds(
-        for target: [Double], fans: [Fan], curve: FanCurve, temperature: Double?, now: ContinuousClock.Instant
+        rising: [Double], falling: [Double], fans: [Fan], now: ContinuousClock.Instant
     ) -> [Double] {
-        guard let held = rpms, held.count == target.count, fans.count == target.count else {
-            return hold(target)
+        defer { date = now }
+        guard let held = rpms, let date, held.count == rising.count, falling.count == rising.count,
+              fans.count == rising.count else {
+            higherSince = nil
+            rpms = rising
+            return rising
         }
 
-        var wanted = target
-        let isRunning = held.contains { $0 != FanSpeedRequest.off }
-        if isRunning, target.allSatisfy({ $0 == FanSpeedRequest.off }),
-           let temperature, curve.speed(at: temperature + Self.stopMargin) > 0 {
-            wanted = fans.map(\.minimumRPM)
-        }
-
-        // Fans move together on a curve, so the largest change decides. Off counts as 0 RPM.
         let rpm = { (value: Double) in value == FanSpeedRequest.off ? 0 : value }
-        let change = zip(wanted, held).map { rpm($0) - rpm($1) }.max { abs($0) < abs($1) } ?? 0
-        let reachesLimit = zip(wanted, fans).contains { wanted, fan in
-            change > 0 ? wanted >= fan.maximumRPM : wanted == FanSpeedRequest.off || wanted <= fan.minimumRPM
+        if !zip(rising, held).contains(where: { rpm($0) > rpm($1) }) {
+            higherSince = nil
+        } else if higherSince == nil {
+            higherSince = now
         }
-        let isSignificant = abs(change) >= Self.deadband || (change != 0 && reachesLimit)
+        let mayRise = higherSince.map { now - $0 >= Self.riseDelay } ?? false
+        let seconds = (now - date) / .seconds(1)
 
-        // The slow-down wait runs for as long as the curve wants less, even when only a little less.
-        if change >= 0 { lowerSince = nil }
-        guard isSignificant else { return held }
-        if change > 0 {
-            return hold(wanted)
+        let next = fans.indices.map { index in
+            let (fan, current, up, down) = (fans[index], rpm(held[index]), rpm(rising[index]), rpm(falling[index]))
+            // Full speed, whether the curve or a missing reading asks for it, applies at once.
+            if up >= fan.maximumRPM { return fan.maximumRPM }
+            let goal = up > current ? (mayRise ? up : current) : min(down, current)
+            let stepped = goal > current
+                ? min(goal, current + Self.rampUp * seconds)
+                : max(goal, current - Self.rampDown * seconds)
+            // A fan can't turn slower than its minimum: it starts there and stops from there.
+            guard stepped < fan.minimumRPM else { return stepped }
+            return goal > current ? fan.minimumRPM : FanSpeedRequest.off
         }
-        let since = lowerSince ?? now
-        lowerSince = since
-        return now - since >= Self.slowDownDelay ? hold(wanted) : held
-    }
-
-    private mutating func hold(_ speeds: [Double]) -> [Double] {
-        rpms = speeds
-        lowerSince = nil
-        return speeds
+        rpms = next
+        return next
     }
 }

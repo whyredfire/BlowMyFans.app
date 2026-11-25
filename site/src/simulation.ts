@@ -29,9 +29,9 @@ const macOSFansStopBelowCelsius = 60;
 const macOSLagSeconds = { rising: 8, falling: 20 };
 
 const curveHold = {
-  deadbandRPM: 250,
-  slowDownAfterSeconds: 20,
-  stopMarginCelsius: 3,
+  hysteresisCelsius: 4,
+  riseAfterSeconds: 4,
+  rampRPMPerSecond: { up: 400, down: 100 },
 };
 
 const ambientCelsius = 25;
@@ -53,7 +53,7 @@ const fanStallRPM = 900;
 interface CurveHold {
   rpm: number;
   curve: CurvePoint[];
-  lowerFor: number | null;
+  higherFor: number | null;
 }
 
 interface Machine {
@@ -143,42 +143,40 @@ const holdCurveSpeed = (
   celsius: number,
   dt: number
 ) => {
-  const target = curveRPM(curve, celsius);
+  const rising = curveRPM(curve, celsius);
 
   if (!held || held.curve !== curve) {
-    return { rpm: target, curve, lowerFor: null };
+    return { rpm: rising, curve, higherFor: null };
   }
 
-  const keepsRunning =
-    held.rpm > 0 &&
-    target === 0 &&
-    speedAt(curve, celsius + curveHold.stopMarginCelsius) > 0;
-
-  const wanted = keepsRunning ? fanRange.min : target;
-  const change = wanted - held.rpm;
-
-  const reachesLimit =
-    change > 0 ? wanted >= fanRange.max : wanted <= fanRange.min;
-
-  const waiting =
-    change < 0 && held.lowerFor !== null ? held.lowerFor + dt : null;
-
-  if (
-    Math.abs(change) < curveHold.deadbandRPM &&
-    !(change !== 0 && reachesLimit)
-  ) {
-    return { ...held, lowerFor: waiting };
+  if (rising >= fanRange.max) {
+    return { rpm: fanRange.max, curve, higherFor: null };
   }
 
-  if (change > 0) {
-    return { rpm: wanted, curve, lowerFor: null };
+  const isRising = rising > held.rpm;
+  const higherFor = isRising ? (held.higherFor ?? -dt) + dt : null;
+
+  let goal = Math.min(
+    curveRPM(curve, celsius + curveHold.hysteresisCelsius),
+    held.rpm
+  );
+
+  if (isRising) {
+    goal = (higherFor ?? 0) >= curveHold.riseAfterSeconds ? rising : held.rpm;
   }
 
-  const lowerFor = held.lowerFor === null ? 0 : held.lowerFor + dt;
+  const { up, down } = curveHold.rampRPMPerSecond;
 
-  return lowerFor >= curveHold.slowDownAfterSeconds
-    ? { rpm: wanted, curve, lowerFor: null }
-    : { ...held, lowerFor };
+  const stepped =
+    goal > held.rpm
+      ? Math.min(goal, held.rpm + up * dt)
+      : Math.max(goal, held.rpm - down * dt);
+
+  if (stepped >= fanRange.min) {
+    return { rpm: stepped, curve, higherFor };
+  }
+
+  return { rpm: goal > held.rpm ? fanRange.min : 0, curve, higherFor };
 };
 
 const spinTowards = (rpm: number, target: number, dt: number) => {
@@ -238,12 +236,9 @@ export const step = (
       dt
     ) + random(-0.5, 0.5);
 
-  const weightPerTwoSeconds = cpu > machine.smoothedTemperature ? 0.5 : 0.15;
-
   const smoothedTemperature =
     machine.smoothedTemperature +
-    (cpu - machine.smoothedTemperature) *
-      (1 - (1 - weightPerTwoSeconds) ** (dt / 2));
+    (cpu - machine.smoothedTemperature) * (1 - 0.5 ** (dt / 2));
 
   const lagSeconds =
     cpu > machine.macOSTemperature

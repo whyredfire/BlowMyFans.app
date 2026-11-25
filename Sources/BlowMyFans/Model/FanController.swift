@@ -91,8 +91,7 @@ final class FanController {
     /// When the fans were first seen out of manual mode while speeds are applied.
     @ObservationIgnored private var lostControlSince: ContinuousClock.Instant?
     @ObservationIgnored private var nextControlRecovery = ContinuousClock.now
-    /// The CPU temperature Curve mode follows, updated with every reading: rises are tracked quickly
-    /// and falls slowly, so short load spikes don't make the fans surge up and back down.
+    /// The CPU temperature Curve mode follows, lightly smoothed so one noisy reading doesn't count.
     @ObservationIgnored private var smoothedCPUTemperature: Double?
     @ObservationIgnored private var smoothedCPUTemperatureDate = ContinuousClock.now
     /// How long Curve mode goes without a CPU reading before it runs flat out: it keeps following
@@ -280,7 +279,7 @@ final class FanController {
     }
 
     /// Exponential smoothing that follows time rather than readings, so it behaves the same at any
-    /// update interval: ~75% of a rise within 4 s, ~90% of a fall in about 30 s.
+    /// update interval: ~75% of a change within 4 s.
     private func updateSmoothedCPUTemperature() {
         let now = ContinuousClock.now
         guard let current = monitor.cpuTemperature else {
@@ -293,8 +292,7 @@ final class FanController {
             smoothedCPUTemperature = current
             return
         }
-        let weightPerTwoSeconds = current > previous ? 0.5 : 0.15
-        let weight = 1 - pow(1 - weightPerTwoSeconds, (now - smoothedCPUTemperatureDate) / .seconds(2))
+        let weight = 1 - pow(0.5, (now - smoothedCPUTemperatureDate) / .seconds(2))
         smoothedCPUTemperature = previous + (current - previous) * weight
     }
 
@@ -360,9 +358,12 @@ final class FanController {
             sliderMinimum: monitor.fanSpeedRange?.lowerBound
         ) else { return .automatic }
         if configuration.mode == .curve {
-            target = curveHold.speeds(
-                for: target, fans: fans, curve: configuration.curve, temperature: smoothedCPUTemperature, now: .now
-            )
+            let falling = configuration.targetRPMs(
+                for: fans,
+                cpuTemperature: smoothedCPUTemperature.map { $0 + CurveSpeedHold.hysteresis },
+                sliderMinimum: monitor.fanSpeedRange?.lowerBound
+            ) ?? target
+            target = curveHold.speeds(rising: target, falling: falling, fans: fans, now: .now)
         }
         return .speeds(target)
     }
