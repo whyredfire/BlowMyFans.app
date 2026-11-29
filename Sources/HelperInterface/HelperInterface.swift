@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -7,25 +8,35 @@ public enum HelperIdentity {
     public static let machServiceName = label
 
     /// Bump whenever the helper changes so the app knows to reinstall it.
-    public static let version = "11"
+    public static let version = "12"
 
     /// What the helper requires of a connecting app, and the app of the helper.
     ///
-    /// Signed with a Developer ID, each side also requires the other to come from its own team, which
-    /// nothing else can claim. An ad-hoc signature has no team, so only the identifier is checked, and
-    /// any local program can sign itself with that; the helper limits what such a caller can do to the
-    /// fans (see `FanSession`), but can't tell it from the app.
+    /// Each side requires the other to be signed the way it is: by the same Developer ID team, or by the
+    /// same certificate, like the self-signed one releases use, which nothing else can claim without its
+    /// private key. An ad-hoc signature has neither, so only the identifier is checked, and any local
+    /// program can sign itself with that; the helper limits what such a caller can do to the fans
+    /// (see `FanSession`), but can't tell it from the app.
     public static let clientRequirement = requirement(identifier: appBundleID)
     public static let helperRequirement = requirement(identifier: label)
 
     private static func requirement(identifier: String) -> String {
         let identity = #"identifier "\#(identifier)""#
-        guard let team = teamIdentifier else { return identity }
-        return identity + #" and anchor apple generic and certificate leaf[subject.OU] = "\#(team)""#
+        switch signer {
+        case .team(let team): return identity + #" and anchor apple generic and certificate leaf[subject.OU] = "\#(team)""#
+        case .certificate(let hash): return identity + #" and certificate leaf = H"\#(hash)""#
+        case nil: return identity
+        }
     }
 
-    /// The team that signed the running program, or nil for an ad-hoc or self-signed one.
-    private static let teamIdentifier: String? = {
+    private enum Signer {
+        case team(String)
+        /// The SHA-1 of the signing certificate, in hex, as code requirements name it.
+        case certificate(String)
+    }
+
+    /// Who signed the running program: a Developer ID team, a certificate without one, or nil when ad-hoc.
+    private static let signer: Signer? = {
         var code: SecCode?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
         var staticCode: SecStaticCode?
@@ -33,10 +44,16 @@ public enum HelperIdentity {
         var information: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
         guard SecCodeCopySigningInformation(staticCode, flags, &information) == errSecSuccess,
-              let team = (information as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String,
-              // It goes into a requirement string, so accept nothing that could change its meaning.
-              !team.isEmpty, team.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-        return team
+              let information = information as? [String: Any] else { return nil }
+        if let team = information[kSecCodeInfoTeamIdentifier as String] as? String,
+           // It goes into a requirement string, so accept nothing that could change its meaning.
+           !team.isEmpty, team.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+            return .team(team)
+        }
+        guard let certificates = information[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certificates.first else { return nil }
+        let hash = Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data)
+        return .certificate(hash.map { String(format: "%02x", $0) }.joined())
     }()
 }
 
