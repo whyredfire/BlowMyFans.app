@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds an Apple silicon "Blow My Fans.app" into ./build, ad-hoc signed unless SIGN_IDENTITY names a
-# Developer ID, e.g. SIGN_IDENTITY="Developer ID Application: Jane Doe (ABCDE12345)". Only a Developer ID
-# lets the helper and the app verify each other; an ad-hoc signature is one anybody can make.
+# certificate: releases use the self-signed "whyredfire.dev", or a Developer ID, e.g.
+# SIGN_IDENTITY="Developer ID Application: Jane Doe (ABCDE12345)". Only a Developer ID lets the helper
+# and the app verify each other; other signatures carry no team for them to check.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -42,12 +43,11 @@ done
 codesign --force --options runtime --sign "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --force --options runtime --sign "$IDENTITY" --identifier "$HELPER_LABEL" \
     "$APP/Contents/Library/LaunchServices/$HELPER_LABEL"
-if [ "$IDENTITY" = "-" ]; then
-    # The entitlement lets the app load Sparkle, which an ad-hoc signature can't tie to it.
-    codesign --force --options runtime --sign - --entitlements Support/BlowMyFans.entitlements "$APP"
-else
-    codesign --force --options runtime --sign "$IDENTITY" "$APP"
-fi
+case "$IDENTITY" in
+    "Developer ID Application:"*) codesign --force --options runtime --sign "$IDENTITY" "$APP" ;;
+    # The entitlement lets the app load Sparkle, which a signature without a team can't tie to it.
+    *) codesign --force --options runtime --sign "$IDENTITY" --entitlements Support/BlowMyFans.entitlements "$APP" ;;
+esac
 codesign --verify --deep --strict "$APP"
 
 echo "Built $APP $VERSION ($BUILD)"
