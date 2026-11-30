@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-slim
+    # https://github.com/oxc-project/oxc/issues/20331
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: site
