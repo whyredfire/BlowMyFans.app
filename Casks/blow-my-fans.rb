@@ -1,6 +1,6 @@
 cask "blow-my-fans" do
-  version "0.3.0"
-  sha256 "7eb54e08abcd647a226a443ef01b26dfe900d70d7ea673efe89763801fb68545"
+  version "0.3.1"
+  sha256 "ab1b1483507ff23dcf58b7c50e321ebc63b9533803c6c8fd085395fc4853beed"
 
   url "https://github.com/whyredfire/BlowMyFans.app/releases/download/v#{version}/BlowMyFans.zip"
   name "Blow My Fans"
