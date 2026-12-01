@@ -16,6 +16,8 @@ const workloads: Option<Conditions["workload"]>[] = [
   { value: "stress", title: "Stress test" },
 ];
 
+const tallestPanelPixels = 692;
+
 const powerSources: Option<boolean>[] = [
   { value: true, title: "Plugged in" },
   { value: false, title: "On battery" },
@@ -38,10 +40,10 @@ const Choices = <Value,>(props: ChoicesProps<Value>) => (
         {(option) => (
           <label
             class={[
-              "cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors has-focus-visible:outline-2 has-focus-visible:outline-white",
+              "cursor-pointer rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors has-focus-visible:outline-2 has-focus-visible:outline-white",
               option.value === props.value
-                ? "bg-white text-neutral-900"
-                : "border border-white/20 text-white/80 hover:bg-white/10",
+                ? "border-transparent bg-white text-neutral-900"
+                : "border-white/20 text-white/80 hover:bg-white/10",
             ]}
           >
             <input
@@ -102,7 +104,9 @@ const Desktop = () => {
             />
           </div>
         </div>
-        <Panel conditions={conditions()} />
+        <div style={{ "min-height": `${tallestPanelPixels}px` }}>
+          <Panel conditions={conditions()} />
+        </div>
       </div>
     </div>
   );
